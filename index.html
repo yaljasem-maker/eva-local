@@ -1,0 +1,154 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EVA LOCAL</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:18px;background:#0b1830;color:white;font-family:Arial}
+h1{color:#fff}
+.sub{color:#9eb6d1;margin-bottom:25px}
+.units{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:15px 0}
+button{border:0;border-radius:9px;padding:13px;background:#24466f;color:white;font-weight:bold}
+button.active{background:#159c80}
+.panel{background:#f2f5fa;border-radius:12px;padding:5px;overflow:auto}
+table{width:100%;border-spacing:3px;color:#173252;text-align:center}
+th{background:#dce5f0;padding:10px;font-size:12px}
+td{background:white;padding:12px 3px;border-radius:5px;min-width:45px}
+td.unit{background:#dce5f0}
+td.entry{cursor:pointer}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:15px}
+.wide{grid-column:span 2;background:#159c80}
+input{width:100%;padding:12px;font-size:20px;margin:10px 0}
+#pad{display:none;position:fixed;inset:0;background:#000b;align-items:center;justify-content:center;padding:20px}
+.modal{background:#f2f5fa;color:#173252;padding:20px;border-radius:15px;width:100%;max-width:350px}
+.modal button{margin:3px;width:28%;font-size:18px}
+</style>
+</head>
+<body>
+<h1>EVA LOCAL</h1>
+<div class="sub">EXTERNAL DAILY READINGS</div>
+<b>SELECT ACTIVE UNITS</b>
+<div class="units" id="units"></div>
+<div class="panel">
+<table>
+<thead><tr><th>U</th><th>PRV</th><th>GT</th><th>GP</th><th>WT</th><th>V</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+<div class="actions">
+<button onclick="save()">SAVE</button>
+<button onclick="fresh()">NEW</button>
+<button onclick="history()">HISTORY</button>
+<button onclick="pdf()">PDF</button>
+<button class="wide" onclick="share()">WHATSAPP / SHARE</button>
+</div>
+<div id="pad">
+<div class="modal">
+<b id="label"></b>
+<input id="number" inputmode="decimal">
+<button onclick="finish()" style="width:100%;background:#159c80">DONE</button>
+<button onclick="closePad()" style="width:100%">CANCEL</button>
+</div>
+</div>
+<script>
+const cols=["PRV","GT","GP","WT","V"];
+let activeUnits=[],values={},selected=null;
+function load(){
+try{
+let x=JSON.parse(localStorage.getItem("eva_current"));
+if(x){values=x.values||{};activeUnits=x.activeUnits||[];}
+}catch(e){}
+}
+function persist(){
+localStorage.setItem("eva_current",JSON.stringify({values,activeUnits}));
+}
+function render(){
+let u=document.getElementById("units");u.innerHTML="";
+for(let i=1;i<=10;i++){
+let b=document.createElement("button");
+b.textContent=i;b.className=activeUnits.includes(i)?"active":"";
+b.onclick=()=>{
+activeUnits=activeUnits.includes(i)?activeUnits.filter(x=>x!==i):[...activeUnits,i].sort((a,b)=>a-b);
+persist();render();
+};
+u.appendChild(b);
+}
+let r=document.getElementById("rows");r.innerHTML="";
+activeUnits.forEach(i=>{
+let tr=document.createElement("tr");
+let td=document.createElement("td");
+td.className="unit";td.textContent=i;tr.appendChild(td);
+cols.forEach(c=>{
+let x=document.createElement("td");x.className="entry";
+x.textContent=values["Unit "+i]?.[c]||"-";
+x.onclick=()=>openPad(i,c);tr.appendChild(x);
+});
+r.appendChild(tr);
+});
+}
+function openPad(i,c){
+selected=["Unit "+i,c];
+document.getElementById("label").textContent="Unit "+i+" - "+c;
+document.getElementById("number").value=values["Unit "+i]?.[c]||"";
+document.getElementById("pad").style.display="flex";
+}
+function closePad(){
+document.getElementById("pad").style.display="none";selected=null;
+}
+function finish(){
+if(!selected)return;
+let [u,c]=selected;values[u]??={};
+values[u][c]=document.getElementById("number").value;
+persist();closePad();render();
+}
+function save(){
+if(!activeUnits.length)return alert("Select units first");
+let h=JSON.parse(localStorage.getItem("eva_history")||"[]");
+h.push({date:new Date().toLocaleString(),values,activeUnits});
+localStorage.setItem("eva_history",JSON.stringify(h));
+persist();alert("Readings saved");
+}
+function fresh(){
+if(!confirm("Start a new sheet?"))return;
+values={};activeUnits=[];persist();render();
+}
+function report(v,u){
+let s="EVA LOCAL\n"+new Date().toLocaleDateString()+"\n";
+s+="U | PRV | GT | GP | WT | V\n";
+u.forEach(i=>{
+let x=v["Unit "+i]||{};
+s+=[i,...cols.map(c=>x[c]||"-")].join(" | ")+"\n";
+});
+return s;
+}
+function history(){
+let h=JSON.parse(localStorage.getItem("eva_history")||"[]");
+if(!h.length)return alert("No saved readings");
+let n=prompt(h.map((x,i)=>(i+1)+". "+x.date).join("\n")+"\nEnter number:");
+let x=h[Number(n)-1];
+if(x&&confirm("Load this reading?")){
+values=x.values;activeUnits=x.activeUnits;persist();render();
+}
+}
+function pdf(){
+if(!activeUnits.length)return alert("Select units first");
+let w=window.open("","");
+w.document.write("<pre style='font:16px monospace'>"+report(values,activeUnits)+"</pre>");
+w.document.close();w.print();
+}
+async function share(){
+if(!activeUnits.length)return alert("Select units first");
+let text=report(values,activeUnits);
+if(navigator.share){
+try{await navigator.share({title:"EVA LOCAL",text});}catch(e){}
+}else{
+await navigator.clipboard.writeText(text);alert("Copied. Paste into WhatsApp.");
+}
+}
+load();render();
+</script>
+</body>
+</html>
